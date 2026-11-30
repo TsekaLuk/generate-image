@@ -26,6 +26,7 @@ Choose the right generation topology from the user's intent — **never default 
 | **Clear single asset** ("画一张…", exact spec) | 1-shot (or 2–3 quick variants if visual direction is open) | **Run directly**, no nagging |
 | **Open exploration / "找找感觉"** ("做个海报/主视觉，风格你定") | **1-call `2x3` / `3x3` Exploration Board** (`grid: 2x3`) OR **4–6 image style matrix DAG** | **Run directly** → inspect visually → expand winner |
 | **Marketing kit / icon set / product campaign / character deck** | **Staged `1 → N` Star DAG** (`stage: anchors` → agent visually verifies anchor → `--resume` fans out `matrix`/`foreach`) | **≤19 images: run directly**; **≥20 images: `--dry-run` confirm once** |
+| **Multi-page visual deck / interconnected asset graph (`A → B → C`, `D refs A+B+C`)** | **Multi-Wave Ref-DAG** (`kind: render` target-ratio Wave-0 anchors → `--stage wave1` → visual QA → `--stage wave2..N --resume` with `gpt-image-2.6-sunburst` / `flare`) | **≤19 images: run directly**; **≥20 images: `--dry-run` confirm once** |
 | **Short drama / storyboard / video keyframes (短剧分镜)** | **4-Step Board Pipeline**: `char` anchor → `3x3` latent-coherent storyboard (`grid: 3x3`) → auto-slice (`@board:1..9`) → parallel high-res keyframe fan-out | **≤19 images: run directly**; **≥20 images: `--dry-run` confirm once** |
 | **Transparent icons / stickers / cutouts** | Default `gpt-image-2.6-flare` + `--background transparent` (native RGBA on `openai` & `302ai`) | **Run directly** |
 | **Animated loop (GIF)** | `--gif [--frames 2..16] [--frame-ms 20..2000]` (on `openai` or `302ai`) | **Run directly** |
@@ -59,33 +60,27 @@ Before compiling prompts for a specific visual genre, read the matching playbook
 - **Infographics / Knowledge Diagrams / Flowcharts** → [`playbooks/infographic.md`](playbooks/infographic.md)
 - **Commercial / Product Photography / E-Commerce** → [`playbooks/commercial-photo.md`](playbooks/commercial-photo.md)
 - **Posters / Covers / Swiss Editorial Graphic Design** → [`playbooks/poster-editorial.md`](playbooks/poster-editorial.md)
-- **Brand VI Systems (Vector + Typography + Real-World Staging)** → [`playbooks/brand-vi-system.md`](playbooks/brand-vi-system.md)
-- **Brand Icons / UI Assets / Transparent RGBA Stickers** → [`playbooks/brand-icon-asset.md`](playbooks/brand-icon-asset.md)
+- **Icons / UI Assets / Transparent RGBA Stickers** → [`playbooks/brand-icon-asset.md`](playbooks/brand-icon-asset.md)
 - **N-in-1 Concept Boards & Short-Drama (短剧) 3×3 Storyboards** → [`playbooks/board-storyboard.md`](playbooks/board-storyboard.md)
 - **Coherent Character / Storybook Illustration Decks** → [`playbooks/series-storybook.md`](playbooks/series-storybook.md)
+
+*(Scope boundary: `generate-image` is a general-purpose scalable image & DAG engine. Domain-specific systems such as full Brand VI kits and manuals live in dedicated higher-level skills like `generate-brand-vi`, which invoke `generate-image --dag-file` as their visual generation backend.)*
 
 ### 3. Harness-Native Agent Visual QA Loop (Strict Gate — Zero Drift Tolerance)
 
 You have native multimodal vision (`read_file`). **Never treat "HTTP 200" as "accepted"**, and **never rationalize visual drift**:
 
-1. **Strict Stage Gating (NEVER skip anchor inspection):**
-   - Run **Stage 1 (`--stage board`)** → inspect `board.png` at full resolution → select the strongest cell.
-   - Run **Stage 2 (`--stage anchor`)** to produce an **OPAQUE solid-background canonical master** → inspect the master **side-by-side** with the source cell (`read_file` both) BEFORE fanning out Stage 3!
-   - **CRITICAL RGBA LANDMINE (Empirically Verified):** **NEVER feed a `--background transparent` RGBA PNG as `--ref` into downstream img2img nodes!** Transparent PNGs with dark/black strokes often have `(0,0,0,0)` corners; upstream vision encoders flatten alpha onto black, causing dark logo elements to vanish and trigger catastrophic downstream drift. Always keep the canonical `--ref` anchor on a clean **opaque solid white/light background**, and generate the `--background transparent` RGBA file as a **leaf deliverable**!
+1. **Strict Stage Gating & Anchor Hygiene (NEVER skip anchor inspection):**
+   - Run **Stage 1 (`--stage board` or `--stage w1`)** → inspect outputs at full resolution before fanning out downstream stages with `--resume`.
+   - **CRITICAL RGBA LANDMINE (Empirically Verified):** **NEVER feed a `--background transparent` RGBA PNG as `--ref` into downstream img2img nodes!** Transparent PNGs with dark/black strokes often have `(0,0,0,0)` corners; upstream vision encoders flatten alpha onto black, causing dark geometry to vanish and trigger downstream drift. Always keep canonical `--ref` anchors on a clean **opaque solid light background**, and generate `--background transparent` RGBA files only as **leaf deliverables**.
+   - **Target-Ratio Opaque Anchor Pre-Padding (`kind: render`, ¥0):** When an img2img endpoint lets the first reference image's aspect ratio influence output framing, pre-render canonical SVG/raster anchors onto an opaque canvas matching the exact downstream target ratio (e.g., `1500×1000` for `3:2` or `1600×900` for `16:9` via a local `kind: render` Wave-0 node) so downstream `--ref` nodes preserve exact target proportions.
 2. **Mandatory 5-Point Visual Audit Rubric (Hard Reject on ANY failure):**
-   - **① Exact Geometric Fidelity:** Compare every output's logo/subject stroke-for-stroke against the opaque master anchor. If any shape vanished, morphed, or recolored unintentionally → **HARD REJECT & REGENERATE** (never excuse drift!). When applying a dark-ink logo anchor onto a dark physical/UI surface (black bookcloth, blackened aluminum, dark-mode UI), explicitly specify its dark-mode ink treatment (e.g. warm-white foil wings + accent bar, no white box behind it) while locking geometry.
-   - **② Star-Topology Ref Hygiene:** Downstream touchpoints should reference **ONE** clean opaque master anchor — do not chain noisy composite spec sheets into 7 downstream nodes where errors multiply.
-   - **③ Environment Variety (No Shared-Prop Cliché):** Put brand DNA (logo geometry, color system, typographic school) in shared `blocks:`, NEVER put a single physical prop (like "travertine stone") in a shared block across all mockups.
-   - **④ Typography & Spelling Zero-Defect:** Read every Chinese/English glyph and hex code at full resolution (never rely solely on tiny contact-sheet thumbnails for text QA).
+   - **① Exact Geometric & Identity Fidelity:** Compare every output stroke-for-stroke against its upstream geometry anchor. If key structure vanished, morphed, or recolored unintentionally → **HARD REJECT & REGENERATE**.
+   - **② Multi-Ref Role Separation:** For independent siblings, reference the clean canonical master directly rather than chaining sibling `A → B → C` blindly. When passing multiple upstream refs (`refs: ["@A", "@B", "@C"]`) in a multi-hop DAG, explicitly state each reference's orthogonal authority in the prompt (`Reference 1 = exact subject geometry`, `Reference 2 = layout/grid proportion`, `Reference 3 = lighting & material grade`) so downstream compositions stay clean rather than turning into a crowded collage.
+   - **③ Environment Variety (No Shared-Prop Cliché):** Put shared visual DNA (geometry, palette, typographic/lighting temperament) in `blocks:`, NEVER put a single repetitive physical prop in a shared block across all scenes.
+   - **④ Typography & Text Zero-Defect:** Read every rendered Chinese/English string and numeral at full resolution (never rely solely on small contact-sheet thumbnails for text QA).
    - **⑤ Independent Critical Judgment (Hygiene ≠ Craft):**
-     - **Separate hygiene from excellence:** Zero typos, zero drift, and valid specs only bring work from `0 → 60` (technical compliance). They do NOT make a work feel genuinely designed.
-     - **Fight "blanding" & borrowed clichés:** Models naturally regress toward the safe, polite statistical average of a category (generic geometric-sans sameness, empty mockups, rigid boxed grids, default OS fonts posing as bespoke wordmarks, primitive hand-coded shapes posing as logos). Reject anything that feels statistically safe or borrows foreign tropes from an unrelated example.
-     - **Private "Element-Removal" Diagnostic & Invisible-Criteria Law:** Mentally ablate cues privately — *cover the logo/name*; *remove any mascot/hero graphic*; *desaturate to grayscale* — to catch single-point-of-failure fragility, and reject/regenerate weak assets silently. **NEVER turn an internal evaluation standard into a client-facing slide, proof page, or badge** (and NEVER leak rejected drafts or DAG/node labels into client deliverables). Let the finished craft embody the standard silently.
-     - **Evaluate four universal craft invariants (style-agnostic, D&AD bar):**
-       1. *Conceptual Truth & Originality* — Does the core form carry an inspiring, ownable idea rooted in *this* subject's real habitat?
-       2. *Compositional Tension & Rhythm* — Is there deliberate hierarchy, scale contrast, materiality, and visual energy rather than polite uniform boxes?
-       3. *Credibility & Density* — Does it look like a real artifact built for real users/audiences rather than an empty AI placeholder shell?
-       4. *Adversarial Self-Doubt* — Before delivering any key anchor or final piece, actively hunt for the **strongest reasons a demanding creative director would reject it today**. If a genuine flaw exists, fix the root cause and iterate — never rationalize weaknesses away.
+     - **Separate hygiene from excellence:** Zero typos and zero drift only bring work from `0 → 60` (technical compliance). Evaluate compositional tension, hierarchy, negative space, and tactile credibility; reject generic statistical-average outputs ("blanding") and never leak rejected drafts or internal DAG/stage debug labels into final user-facing outputs.
 3. **Curated Delivery:** Only after passing full-resolution QA across all key assets, present the verified deliverables alongside `contact_sheet.png` and the offline interactive `gallery.html`.
 
 ---
